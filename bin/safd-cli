@@ -1,0 +1,25 @@
+#!/usr/bin/env julia
+# SAFD CLI - Command Line Interface for Statistical Analysis of Feature Detection
+# This script provides a standalone executable for the SAFD CLI
+
+# Add the project directory to the Julia path
+const PROJECT_DIR = @__DIR__
+const PROJECT_SRC = joinpath(PROJECT_DIR, "..", "src")
+
+# Check if we're in development mode or using installed packages
+if isdir(PROJECT_SRC)
+    using Pkg
+    Pkg.activate(abspath(joinpath(PROJECT_DIR, "..")))
+    # Development mode - use local source
+    push!(LOAD_PATH, PROJECT_SRC)
+    include(joinpath(PROJECT_SRC, "SAFDCLI.jl"))
+else
+    # Installed package mode
+    using SAFDCLI
+end
+
+# Main entry point
+if abspath(PROGRAM_FILE) == @__FILE__
+    # Run the CLI
+    SAFDCLI.main()
+end
