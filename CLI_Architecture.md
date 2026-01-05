@@ -61,3 +61,33 @@ safd-cli [COMMAND] [OPTIONS]
 - Depends on SAFD.jl and MS_Import.jl packages
 - Requires Julia environment setup
 - Cross-platform compatibility (Linux, macOS, Windows)
+
+### 9. Standalone Deployment (New)
+
+#### Standalone Architecture
+The SAFD CLI now supports standalone deployment through PackageCompiler:
+
+- **System Image**: Pre-compiled Julia system image with all dependencies
+- **Standalone Executable**: Self-contained binary with bundled Julia runtime
+- **Distribution Package**: Complete package for easy deployment
+
+#### Build Process
+1. **System Image Creation**: Uses PackageCompiler to create `SAFDCLI.so`
+2. **Executable Generation**: Creates platform-specific binary
+3. **Distribution Packaging**: Bundles executable with documentation
+
+#### Deployment Options
+- **Development Mode**: Requires Julia installation (original behavior)
+- **Standalone Mode**: No Julia required (new capability)
+- **Containerized**: Docker support for easy deployment
+
+#### Standalone Benefits
+- No Julia installation required on target systems
+- All dependencies bundled in single executable
+- Cross-platform support (build for each target)
+- Identical functionality to development version
+
+#### Standalone Limitations
+- Larger file size due to bundled runtime
+- Platform-specific binaries required
+- Build process requires Julia and PackageCompiler

@@ -63,6 +63,51 @@ Run the CLI directly with Julia:
 julia bin/safd-cli [arguments]
 ```
 
+#### Option 3: Standalone Installation (Recommended)
+
+For users who want a self-contained executable that doesn't require Julia installation:
+
+1. **Download the pre-built standalone binary** (when available) or build it yourself:
+
+2. **Build your own standalone version**:
+
+```bash
+# Clone the repository
+git clone https://github.com/your-repo/SAFD_CLI.git
+cd SAFD_CLI
+
+# Make the build script executable
+chmod +x create_standalone.sh
+
+# Run the build process
+./create_standalone.sh
+```
+
+3. **Use the standalone executable**:
+
+The standalone executable will be created in the `dist/` directory:
+
+```bash
+# Test the standalone version
+./dist/safd-cli --help
+
+# Add to PATH for system-wide access
+sudo cp dist/safd-cli /usr/local/bin/
+```
+
+### Standalone Features
+
+- **No Julia installation required** - The standalone version bundles the Julia runtime
+- **Self-contained** - All dependencies are included in the binary
+- **Portable** - Can be copied to any system and run directly
+- **Same functionality** - Identical to the development version
+
+### Standalone Limitations
+
+- Larger file size due to bundled runtime
+- Platform-specific binaries (build for each target platform)
+- Requires Julia to build, but not to run
+
 ## Usage
 
 ### Basic Syntax
