@@ -681,8 +681,21 @@ function main()
     catch e
         println("Error: $e")
         println("Use 'safd-cli --help' for usage information.")
-        exit(1)
+        exit(Int32(1))
     end
+end
+
+"""
+Julia main entry point for compiled applications
+"""
+function julia_main()
+    try
+        main()
+    catch
+        Base.invokelatest(Base.display_error, Base.catch_stack())
+        return Int32(1)
+    end
+    return Int32(0)
 end
 
 end # module

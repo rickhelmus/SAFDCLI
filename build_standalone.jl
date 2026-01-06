@@ -36,7 +36,7 @@ packages = [
     "Statistics",
     "Dates"
 ]
-
+#=
 try
     # Create the system image
     create_sysimage(
@@ -49,6 +49,7 @@ catch e
     println("✗ Failed to create system image: $e")
     exit(1)
 end
+=#
 
 # Step 4: Create standalone executable
 println("Creating standalone executable...")
@@ -59,7 +60,8 @@ try
         ".",
         "bin/safd-cli-app";
         force = true,
-        filter_stdlibs = false
+        filter_stdlibs = false,
+        include_lazy_artifacts = true
     )
     println("✓ Standalone executable created successfully")
 catch e
@@ -67,6 +69,7 @@ catch e
     exit(1)
 end
 
+#=
 # Step 5: Create distribution package
 println("Creating distribution package...")
 
@@ -116,3 +119,4 @@ println("To use the standalone CLI:")
 println("1. Copy the $(executable_name) file to your desired location")
 println("2. Add it to your PATH or run it directly")
 println("3. Run: ./$(executable_name) --help")
+=#
