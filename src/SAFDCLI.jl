@@ -1,6 +1,5 @@
 module SAFDCLI
 
-using Base
 using DataFrames
 using Dates
 using FileIO
@@ -37,17 +36,13 @@ Simple argument parser for SAFD CLI
 function parse_args(args::Vector{String})
     params = Dict{Symbol, Any}()
     
-    # Set defaults
+    # Set defaults from DEFAULT_PARAMS
+    for (key, value) in DEFAULT_PARAMS
+        params[key] = value
+    end
+    
+    # Set additional defaults
     params[:mz_range] = [0.0, 380.0]
-    params[:max_numb_iter] = 20000
-    params[:max_t_peak_w] = 300
-    params[:res] = 20000
-    params[:min_ms_w] = 0.01
-    params[:r_thresh] = 0.75
-    params[:min_int] = 1000
-    params[:sig_inc_thresh] = 5
-    params[:S2N] = 2
-    params[:min_peak_w_s] = 3
     params[:output_dir] = "./"
     params[:verbose] = false
     params[:use_s3d] = true

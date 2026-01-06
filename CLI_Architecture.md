@@ -13,9 +13,9 @@ safd-cli [COMMAND] [OPTIONS]
 ### 2. Commands
 - `process`: Process single mass spectrometry file
 - `batch`: Process multiple files in batch mode
-- `config`: Manage configuration settings
-- `validate`: Validate input data and parameters
-- `help`: Show help information
+- `config`: Show current configuration
+- `help`: Show help information (via `--help` or `-h`)
+- `version`: Show version information (via `--version`)
 
 ### 3. Processing Modes
 - **Single File Mode**: Process one mzXML file at a time
