@@ -56,9 +56,8 @@ println("Creating standalone executable...")
 try
     # Create the executable
     create_app(
-        "safd-cli",
-        "bin/safd-cli",
-        "SAFDCLI.so",
+        ".",
+        "bin/safd-cli-app";
         force = true,
         filter_stdlibs = false
     )
