@@ -10,10 +10,11 @@ using ProgressBars
 # Import SAFD and MS_Import packages for mass spectrometry data processing
 using SAFD
 using MS_Import
+using CompCreate
 
 # Import functions from dependencies
 import SAFD: safd, safd_s3D
-import MS_Import: import_files_MS1, import_files_batch_MS1
+import MS_Import: import_files_MS1, import_files_batch_MS1, import_files
 
 export main, run_safd, run_batch_safd
 
@@ -27,7 +28,13 @@ const DEFAULT_PARAMS = Dict(
     :min_int => 1000,
     :sig_inc_thresh => 5,
     :S2N => 2,
-    :min_peak_w_s => 3
+    :min_peak_w_s => 3,
+    :componentize => false,
+    :mass_win_per => 0.75,
+    :ret_win_per => 0.5,
+    :comp_r_thresh => 0.85,
+    :delta_mass => 0.004,
+    :comp_min_int => 1000
 )
 
 """
@@ -153,6 +160,44 @@ function parse_args(args::Vector{String})
         elseif arg == "--use-s3d"
             params[:use_s3d] = true
             i += 1
+        elseif arg == "--componentize"
+            params[:componentize] = true
+            i += 1
+        elseif arg == "--mass-win-per"
+            if i + 1 <= length(args)
+                params[:mass_win_per] = parse(Float64, args[i+1])
+                i += 2
+            else
+                error("mass-win-per requires a value")
+            end
+        elseif arg == "--ret-win-per"
+            if i + 1 <= length(args)
+                params[:ret_win_per] = parse(Float64, args[i+1])
+                i += 2
+            else
+                error("ret-win-per requires a value")
+            end
+        elseif arg == "--comp-r-thresh"
+            if i + 1 <= length(args)
+                params[:comp_r_thresh] = parse(Float64, args[i+1])
+                i += 2
+            else
+                error("comp-r-thresh requires a value")
+            end
+        elseif arg == "--delta-mass"
+            if i + 1 <= length(args)
+                params[:delta_mass] = parse(Float64, args[i+1])
+                i += 2
+            else
+                error("delta-mass requires a value")
+            end
+        elseif arg == "--comp-min-int"
+            if i + 1 <= length(args)
+                params[:comp_min_int] = parse(Int, args[i+1])
+                i += 2
+            else
+                error("comp-min-int requires a value")
+            end
         else
             error("Unknown argument: $arg")
         end
@@ -190,6 +235,12 @@ function show_help()
     println("  --output-dir, -o <path>         Output directory (default: ./)")
     println("  --verbose, -v                   Enable verbose output")
     println("  --use-s3d                       Use faster safd_s3D algorithm (default: true)")
+    println("  --componentize                  Run componentization using CompCreate (default: false)")
+    println("  --mass-win-per <value>          Mass window percentage for component matching (default: 0.75)")
+    println("  --ret-win-per <value>           Retention time window percentage for component matching (default: 0.5)")
+    println("  --comp-r-thresh <value>         Correlation threshold for component grouping (default: 0.85)")
+    println("  --delta-mass <value>            Delta mass tolerance for component matching (default: 0.004)")
+    println("  --comp-min-int <value>          Minimum intensity for components (default: 1000)")
     println()
     println("EXAMPLES:")
     println("  safd-cli process sample.mzXML")
@@ -224,6 +275,14 @@ function show_config()
     println("  mz_range: [0.0, 380.0]")
     println("  use_s3d: true")
     println("  output_dir: ./")
+    println()
+    println("CompCreate Parameters:")
+    println("  componentize: false")
+    println("  mass_win_per: 0.75")
+    println("  ret_win_per: 0.5")
+    println("  comp_r_thresh: 0.85")
+    println("  delta_mass: 0.004")
+    println("  comp_min_int: 1000")
 end
 
 """
@@ -310,6 +369,8 @@ function run_safd(input_file::String, params::Dict{Symbol, Any})
     # Set up file paths
     input_dir = dirname(input_file)
     filenames = [basename(input_file)]
+
+    chrom = nothing  # To hold chromatogram structure if needed
     
     if params[:verbose]
         println("[Info] Importing mass spectrometry data...")
@@ -333,7 +394,22 @@ function run_safd(input_file::String, params::Dict{Symbol, Any})
         if params[:verbose]
             println("[Debug] coerced mz_range to types: ", typeof(mz_range_arg), " -> ", mz_range_arg)
         end
-        mz_vals, mz_int, Rt = import_files_MS1(input_dir, filenames, mz_range_arg)
+
+        # Choose import function based on componentization requirement
+        if get(params, :componentize, false)
+            if params[:verbose]
+                println("[Info] Using import_files() for componentization compatibility")
+            end
+            # Import chromatogram structure for CompCreate compatibility
+            chrom = import_files(input_dir, filenames, mz_range_arg)
+            # Extract data from chromatogram structure for SAFD processing
+            mz_vals = chrom["MS1"]["Mz_values"]
+            mz_int = chrom["MS1"]["Mz_intensity"]
+            Rt = chrom["MS1"]["Rt"]
+        else
+            # Use original import function for SAFD-only processing
+            mz_vals, mz_int, Rt = import_files_MS1(input_dir, filenames, mz_range_arg)
+        end
     catch e
         error("Failed to import MS data: $e")
     end
@@ -460,11 +536,44 @@ function run_safd(input_file::String, params::Dict{Symbol, Any})
         println("  Settings: $settings_file")
     end
     
+    # Optionally run componentization using CompCreate
+    if get(params, :componentize, false)
+        if isfile(feature_file)
+            try
+                if params[:verbose]
+                    println("[Info] Running componentization (CompCreate)...")
+                end
+
+                # Call CompCreate.compcreate with parameters from params
+                components_df = CompCreate.compcreate(
+                    chrom,
+                    feature_file,
+                    params[:mass_win_per],
+                    params[:ret_win_per],
+                    params[:comp_r_thresh],
+                    params[:delta_mass],
+                    params[:comp_min_int]
+                )
+
+                # Save components DataFrame
+                comp_file = joinpath(output_dir, "$(file_name)_components.csv")
+                CSV.write(comp_file, components_df)
+                println("  Components CSV: $comp_file")
+
+            catch e
+                println("[Error] Componentization failed: $e")
+            end
+        else
+            if params[:verbose]
+                println("[Warning] Features CSV not found, skipping componentization")
+            end
+        end
+    end
+    
     println("Processing completed successfully!")
     
     return rep_table, final_table
 end
-
 """
 Process multiple files in batch mode using real SAFD functionality
 """
@@ -497,7 +606,37 @@ function run_batch_safd(input_dir::String, params::Dict{Symbol, Any})
     
     # Import all files using MS_Import batch function
     try
-        mz_vals_mat, mz_int_mat, Rt_mat = import_files_batch_MS1(input_dir, params[:mz_range])
+        if get(params, :componentize, false)
+            if params[:verbose]
+                println("[Info] Using import_files() for componentization compatibility in batch mode")
+            end
+            # For componentization, we need to import each file individually to get full chromatogram structures
+            batch_chrom = Dict{String,Any}()
+            mz_vals_mat = Array{Any}(undef, length(mzxml_files))
+            mz_int_mat = Array{Any}(undef, length(mzxml_files))
+            Rt_mat = Array{Any}(undef, length(mzxml_files))
+
+            for (idx, fname) in enumerate(mzxml_files)
+                if params[:verbose]
+                    println("[Info] Importing file $idx/$(length(mzxml_files)): $fname")
+                end
+                chrom = import_files(input_dir, [fname], Float32.(params[:mz_range]))
+                batch_chrom[fname] = chrom
+
+                # Extract data from chromatogram structure for SAFD processing
+                mz_vals_mat[idx] = chrom["MS1"]["Mz_values"]
+                mz_int_mat[idx] = chrom["MS1"]["Mz_intensity"]
+                Rt_mat[idx] = chrom["MS1"]["Rt"]
+            end
+        else
+            # Use original batch import function for SAFD-only processing
+            mz_vals_mat, mz_int_mat, Rt_mat = import_files_batch_MS1(input_dir, params[:mz_range])
+            # Build mapping of filename => chromatogram tuple for componentization
+            batch_chrom = Dict{String,Any}()
+            for (idx, fname) in enumerate(mzxml_files)
+                batch_chrom[fname] = (mz_vals_mat[idx], mz_int_mat[idx], Rt_mat[idx])
+            end
+        end
     catch e
         error("Failed to import MS data for batch processing: $e")
     end
@@ -565,6 +704,42 @@ function run_batch_safd(input_dir::String, params::Dict{Symbol, Any})
 
             if params[:verbose]
                 println("  ✓ Success - Features: $(size(final_table, 1))")
+            end
+
+            # Optionally run componentization using CompCreate per file
+            if get(params, :componentize, false)
+                feature_file = joinpath(output_dir, "$(file_name)_report.csv")
+                if isfile(feature_file)
+                    try
+                        features_df = CSV.read(feature_file, DataFrame)
+                        chrom = batch_chrom[file]
+
+                        # Call CompCreate.compcreate with parameters from params
+                        components_df = CompCreate.compcreate(
+                            chrom,
+                            features_df,
+                            params[:mass_win_per],
+                            params[:ret_win_per],
+                            params[:comp_r_thresh],
+                            params[:delta_mass],
+                            params[:comp_min_int]
+                        )
+
+                        comp_file = joinpath(output_dir, "$(file_name)_components.csv")
+                        CSV.write(comp_file, components_df)
+                        if params[:verbose]
+                            println("  Components CSV: $comp_file")
+                        end
+                    catch e
+                        if params[:verbose]
+                            println("[Error] Componentization failed for $file: $e")
+                        end
+                    end
+                else
+                    if params[:verbose]
+                        println("[Warning] Features CSV not found for $file, skipping componentization")
+                    end
+                end
             end
 
         catch e
