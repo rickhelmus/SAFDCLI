@@ -14,7 +14,7 @@ if ! command -v julia &> /dev/null; then
 fi
 
 # Check Julia version
-JULIA_VERSION=$(julia --version | grep -oP '\d+\.\d+')
+JULIA_VERSION=$(julia --version | sed -n 's/.*version \([0-9]\+\.[0-9]\+\).*/\1/p')
 REQUIRED_VERSION="1.10"
 
 export JULIA_CPU_THREADS=1 # avoid OOM
