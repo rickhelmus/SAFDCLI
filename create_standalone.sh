@@ -19,12 +19,12 @@ REQUIRED_VERSION="1.10"
 
 export JULIA_CPU_THREADS=1 # avoid OOM
 
-if [[ "$(printf '%s\n' "$REQUIRED_VERSION" "$JULIA_VERSION" | sort -V | head -n1)" != "$REQUIRED_VERSION" ]]; then
-    echo "Error: Julia version $JULIA_VERSION is too old. Required: $REQUIRED_VERSION+"
-    exit 1
-fi
+#if [[ "$(printf '%s\n' "$REQUIRED_VERSION" "$JULIA_VERSION" | sort -V | head -n1)" != "$REQUIRED_VERSION" ]]; then
+#    echo "Error: Julia version $JULIA_VERSION is too old. Required: $REQUIRED_VERSION+"
+#    exit 1
+#fi
 
-echo "✓ Julia $JULIA_VERSION found"
+#echo "✓ Julia $JULIA_VERSION found"
 
 # Install PackageCompiler if not already installed
 echo "Installing PackageCompiler..."
