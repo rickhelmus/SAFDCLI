@@ -64,6 +64,7 @@ jobs:
           }
 
       - name: List generated files
+        shell: bash
         run: |
           echo "Files in workspace:";
           ls -la
