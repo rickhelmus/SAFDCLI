@@ -13,7 +13,7 @@ using MS_Import
 using CompCreate
 
 # Import functions from dependencies
-import SAFD: safd, safd_s3D
+import SAFD: safd, safd_s3D, safd_s3d_cent, centroid
 import MS_Import: import_files_MS1, import_files_batch_MS1, import_files
 
 export main, run_safd, run_batch_safd
@@ -34,7 +34,10 @@ const DEFAULT_PARAMS = Dict(
     :ret_win_per => 0.5,
     :comp_r_thresh => 0.85,
     :delta_mass => 0.004,
-    :comp_min_int => 1000
+    :comp_min_int => 1000,
+    :use_centroided => false,
+    :centroid_method => "RFM",
+    :mdm => Float64[]
 )
 
 """
@@ -160,6 +163,32 @@ function parse_args(args::Vector{String})
         elseif arg == "--use-s3d"
             params[:use_s3d] = true
             i += 1
+        elseif arg == "--use-centroided"
+            params[:use_centroided] = true
+            i += 1
+        elseif arg == "--centroid-method"
+            if i + 1 <= length(args)
+                params[:centroid_method] = args[i+1]
+                i += 2
+            else
+                error("centroid-method requires a value")
+            end
+        elseif arg == "--mdm"
+            if i + 1 <= length(args)
+                mdm_str = args[i+1]
+                try
+                    if isempty(mdm_str)
+                        params[:mdm] = Float64[]
+                    else
+                        params[:mdm] = [parse(Float64, s) for s in split(mdm_str, ",")]
+                    end
+                catch
+                    error("mdm requires numeric values (comma-separated or single value)")
+                end
+                i += 2
+            else
+                error("mdm requires a value")
+            end
         elseif arg == "--componentize"
             params[:componentize] = true
             i += 1
@@ -235,6 +264,9 @@ function show_help()
     println("  --output-dir, -o <path>         Output directory (default: ./)")
     println("  --verbose, -v                   Enable verbose output")
     println("  --use-s3d                       Use faster safd_s3D algorithm (default: true)")
+    println("  --use-centroided                Use centroided processing (runs centroid() then safd_s3d_cent) (default: false)")
+    println("  --centroid-method <method>      Centroid delta m/z method: RFM,BG,MDM,CT (default: RFM)")
+    println("  --mdm <v1,v2,...>               Delta m/z values for MDM method (comma-separated) (default: empty)")
     println("  --componentize                  Run componentization using CompCreate (default: false)")
     println("  --mass-win-per <value>          Mass window percentage for component matching (default: 0.75)")
     println("  --ret-win-per <value>           Retention time window percentage for component matching (default: 0.5)")
@@ -274,6 +306,9 @@ function show_config()
     println("Current Settings:")
     println("  mz_range: [0.0, 380.0]")
     println("  use_s3d: true")
+    println("  use_centroided: false")
+    println("  centroid_method: RFM")
+    println("  mdm: []")
     println("  output_dir: ./")
     println()
     println("CompCreate Parameters:")
@@ -324,6 +359,17 @@ function validate_inputs(file_or_path::String, params::Dict{Symbol, Any}, is_bat
         error("Minimum intensity must be non-negative")
     end
     
+    # Validate centroid options
+    if get(params, :use_centroided, false)
+        allowed = Set(["RFM","BG","MDM","CT"])
+        if !(params[:centroid_method] in allowed)
+            error("centroid-method must be one of: RFM, BG, MDM, CT")
+        end
+        if haskey(params, :mdm) && !(isa(params[:mdm], AbstractVector) || isa(params[:mdm], Number))
+            error("mdm must be a numeric scalar or array")
+        end
+    end
+
     return true
 end
 
@@ -414,10 +460,18 @@ function run_safd(input_file::String, params::Dict{Symbol, Any})
         error("Failed to import MS data: $e")
     end
     
-    # Convert to Float32 arrays as required by SAFD
-    mz_vals = Float32.(mz_vals)
-    mz_int = Float32.(mz_int)
-    Rt = Float32.(Rt)
+    # Prepare numeric types based on centroiding choice
+    if params[:use_centroided]
+        # Keep data as Float64 for centroiding
+        mz_vals = Float64.(mz_vals)
+        mz_int = Float64.(mz_int)
+        Rt = Float64.(Rt)
+    else
+        # Convert to Float32 arrays as required by SAFD
+        mz_vals = Float32.(mz_vals)
+        mz_int = Float32.(mz_int)
+        Rt = Float32.(Rt)
+    end
 
     # If Rt is a single scalar, expand it to match the number of scans
     if isa(Rt, Number)
@@ -434,10 +488,16 @@ function run_safd(input_file::String, params::Dict{Symbol, Any})
         mz_int = reshape(mz_int, :, 1)
     end
 
-    # Final type assertions
-    mz_vals = Array{Float32,2}(mz_vals)
-    mz_int = Array{Float32,2}(mz_int)
-    Rt = Array{Float32,1}(Rt)
+    # Final type assertions (keep Float64 for centroiding until centroid() is applied)
+    if params[:use_centroided]
+        mz_vals = Array{Float64,2}(mz_vals)
+        mz_int = Array{Float64,2}(mz_int)
+        Rt = Array{Float64,1}(Rt)
+    else
+        mz_vals = Array{Float32,2}(mz_vals)
+        mz_int = Array{Float32,2}(mz_int)
+        Rt = Array{Float32,1}(Rt)
+    end
 
     if params[:verbose]
         println("[Info] Data imported successfully")
@@ -445,36 +505,56 @@ function run_safd(input_file::String, params::Dict{Symbol, Any})
         println("  m/z range: $(extrema(mz_vals[mz_vals .> 0]))")
         println("  RT range: $(extrema(Rt))")
         println("[Debug] mz_vals element type: $(eltype(mz_vals)), dims: $(ndims(mz_vals))")
-        try
-            println("[Debug] mz_vals sizes: ", (size(mz_vals)))
-        catch
-            println("[Debug] mz_vals print sizes failed")
-        end
         println("[Debug] mz_int element type: $(eltype(mz_int)), dims: $(ndims(mz_int))")
-        try
-            println("[Debug] mz_int sizes: ", (size(mz_int)))
-        catch
-            println("[Debug] mz_int print sizes failed")
-        end
         println("[Debug] Rt element type: $(eltype(Rt)), size: $(size(Rt))")
-        println("[Debug] About to call SAFD.safd_s3D with positional arguments only")
-        println("[Info] Starting SAFD processing...")
+        if params[:use_centroided]
+            println("[Debug] Will centroid data using method: $(params[:centroid_method])")
+        else
+            println("[Debug] About to call SAFD.safd_s3D with positional arguments only")
+            println("[Info] Starting SAFD processing...")
+        end
     end
     
     # Run SAFD algorithm
     try
         if params[:use_s3d]
-            if params[:verbose]
-                println("[Info] Using safd_s3D algorithm")
-            end
+            if params[:use_centroided]
+                if params[:verbose]
+                    println("[Info] Using centroided safd_s3d_cent algorithm")
+                end
 
-            # Call safd_s3D and handle different return possibilities
-            result = safd_s3D(
-                mz_vals, mz_int, Rt, file_name, output_dir,
-                params[:max_numb_iter], params[:max_t_peak_w], params[:res],
-                params[:min_ms_w], params[:r_thresh], params[:min_int],
-                params[:sig_inc_thresh], params[:S2N], params[:min_peak_w_s]
-            )
+                # Centroid the data using SAFD.centroid (expects Float64)
+                try
+                    mz_c, int_c = centroid(mz_vals, mz_int, params[:min_int], params[:res])
+                catch e
+                    error("Centroiding failed: $e")
+                end
+
+                # Convert centroided outputs to Float32 for safd_s3d_cent
+                mz_c32 = Float32.(mz_c)
+                int_c32 = Float32.(int_c)
+                Rt32 = Float32.(Rt)
+
+                result = safd_s3d_cent(
+                    mz_c32, int_c32, Rt32, file_name, output_dir,
+                    params[:max_numb_iter], params[:max_t_peak_w], params[:res],
+                    params[:min_ms_w], params[:r_thresh], params[:min_int],
+                    params[:sig_inc_thresh], params[:S2N], params[:min_peak_w_s],
+                    params[:centroid_method], params[:mdm]
+                )
+            else
+                if params[:verbose]
+                    println("[Info] Using safd_s3D algorithm")
+                end
+
+                # Call safd_s3D and handle different return possibilities
+                result = safd_s3D(
+                    mz_vals, mz_int, Rt, file_name, output_dir,
+                    params[:max_numb_iter], params[:max_t_peak_w], params[:res],
+                    params[:min_ms_w], params[:r_thresh], params[:min_int],
+                    params[:sig_inc_thresh], params[:S2N], params[:min_peak_w_s]
+                )
+            end
 
             if result === nothing
                 rep_table = nothing
@@ -641,10 +721,9 @@ function run_batch_safd(input_dir::String, params::Dict{Symbol, Any})
         error("Failed to import MS data for batch processing: $e")
     end
     
-    # Convert to Float32 arrays as required by SAFD
-    mz_vals_mat = Float32.(mz_vals_mat)
-    mz_int_mat = Float32.(mz_int_mat)
-    Rt_mat = Float32.(Rt_mat)
+    # Keep raw imported batch arrays; per-file typing/centroiding will be handled below
+    # Rt_mat will be converted per-file as needed
+    Rt_mat = Rt_mat
     
     if params[:verbose]
         println("[Info] Batch data imported successfully")
@@ -673,13 +752,58 @@ function run_batch_safd(input_dir::String, params::Dict{Symbol, Any})
 
             # Run SAFD algorithm and handle return variants
             if params[:use_s3d]
-                result = safd_s3D(
-                    mz_vals, mz_int, Rt, file_name, output_dir,
-                    params[:max_numb_iter], params[:max_t_peak_w], params[:res],
-                    params[:min_ms_w], params[:r_thresh], params[:min_int],
-                    params[:sig_inc_thresh], params[:S2N], params[:min_peak_w_s]
-                )
+                if params[:use_centroided]
+                    # Prepare data for centroiding (Float64)
+                    mz_vals = Float64.(mz_vals)
+                    mz_int = Float64.(mz_int)
+                    Rt = Float64.(Rt)
+
+                    # Ensure shapes
+                    if ndims(mz_vals) == 1
+                        mz_vals = reshape(mz_vals, :, 1)
+                    end
+                    if ndims(mz_int) == 1
+                        mz_int = reshape(mz_int, :, 1)
+                    end
+
+                    # Centroid
+                    try
+                        mz_c, int_c = centroid(mz_vals, mz_int, params[:min_int], params[:res])
+                    catch e
+                        error("Centroiding failed for $file: $e")
+                    end
+
+                    # Convert centroided outputs to Float32 for safd_s3d_cent
+                    mz_c32 = Float32.(mz_c)
+                    int_c32 = Float32.(int_c)
+                    Rt32 = Float32.(Rt)
+
+                    result = safd_s3d_cent(
+                        mz_c32, int_c32, Rt32, file_name, output_dir,
+                        params[:max_numb_iter], params[:max_t_peak_w], params[:res],
+                        params[:min_ms_w], params[:r_thresh], params[:min_int],
+                        params[:sig_inc_thresh], params[:S2N], params[:min_peak_w_s],
+                        params[:centroid_method], params[:mdm]
+                    )
+                else
+                    # Prepare Float32 inputs for safd_s3D
+                    mz_vals = Float32.(mz_vals)
+                    mz_int = Float32.(mz_int)
+                    Rt = Float32.(Rt)
+
+                    result = safd_s3D(
+                        mz_vals, mz_int, Rt, file_name, output_dir,
+                        params[:max_numb_iter], params[:max_t_peak_w], params[:res],
+                        params[:min_ms_w], params[:r_thresh], params[:min_int],
+                        params[:sig_inc_thresh], params[:S2N], params[:min_peak_w_s]
+                    )
+                end
             else
+                # Prepare Float32 inputs for legacy safd
+                mz_vals = Float32.(mz_vals)
+                mz_int = Float32.(mz_int)
+                Rt = Float32.(Rt)
+
                 result = safd(
                     mz_vals, mz_int, Rt, file_name, output_dir,
                     params[:max_numb_iter], params[:max_t_peak_w], params[:res],
