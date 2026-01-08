@@ -33,16 +33,3 @@ julia -e 'using Pkg; Pkg.add("PackageCompiler")'
 # Run the build script
 echo "Running build script..."
 julia build_standalone.jl
-
-# Check if build was successful
-if [ $? -eq 0 ]; then
-    echo
-    echo "Build completed successfully!"
-    echo "Standalone executable is available in: dist/safd-cli"
-    echo
-    echo "To test the standalone version:"
-    echo "  ./dist/safd-cli --help"
-else
-    echo "Build failed. See error messages above."
-    exit 1
-fi

@@ -211,7 +211,7 @@ Show help information
 """
 function show_help()
     println("SAFD CLI v0.1.0")
-    println("Statistical Analysis of Feature Detection - Command Line Interface")
+    println("SAFD.jl and CompCreate.jl wrapper")
     println()
     println("USAGE:")
     println("  safd-cli [COMMAND] [OPTIONS] [INPUT]")
@@ -256,7 +256,7 @@ Show version information
 """
 function show_version()
     println("SAFD CLI v0.1.0")
-    println("Statistical Analysis of Feature Detection")
+    println("SAFD.jl and CompCreate.jl wrapper")
     println("Julia $(string(VERSION))")
 end
 
