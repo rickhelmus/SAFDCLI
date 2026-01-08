@@ -1,0 +1,76 @@
+name: Build Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Julia
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.10'
+
+      - name: Ensure build script executable (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: chmod +x ./create_standalone.sh
+
+      - name: Run build script (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: ./create_standalone.sh
+
+      - name: Run build script (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./create_standalone.sh
+
+      - name: Set asset name (Linux)
+        if: runner.os == 'Linux'
+        run: echo "ASSET_NAME=safd-cli-linux-x64.zip" >> $GITHUB_ENV
+
+      - name: Set asset name (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "ASSET_NAME=safd-cli-windows-x64.zip" >> $GITHUB_ENV
+
+      - name: Set asset name (macOS)
+        if: runner.os == 'macOS'
+        run: echo "ASSET_NAME=safd-cli-macos-x64.zip" >> $GITHUB_ENV
+
+      - name: Zip artifact (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: zip -r "${ASSET_NAME}" safd-cli-app/
+
+      - name: Zip artifact (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path -Path "safd-cli-app") {
+            Compress-Archive -Path (Join-Path -Path "safd-cli-app" -ChildPath "*") -DestinationPath $env:ASSET_NAME -Force
+          } else {
+            Write-Error "Directory safd-cli-app not found"
+          }
+
+      - name: List generated files
+        run: |
+          echo "Files in workspace:";
+          ls -la
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v1
+        with:
+          files: ${{ env.ASSET_NAME }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
