@@ -223,7 +223,7 @@ version = "0.3.1"
 deps = ["BSON", "BenchmarkTools", "CSV", "DataFrames", "Dierckx", "FileIO", "Glob", "HDF5", "JLD", "JLD2", "LsqFit", "Pkg", "ProgressBars", "SpecialFunctions", "Statistics", "XLSX"]
 git-tree-sha1 = "fa9e18f0d982bc30a73fed4afd2e1ab2b844a992"
 repo-rev = "master"
-repo-url = "../compcreate.jl"
+repo-url = "https://bitbucket.org/rhelmus/compcreate.jl/src/master/"
 uuid = "b8351531-765c-491f-8534-0537ffa1d8b9"
 version = "0.10.11"
 
